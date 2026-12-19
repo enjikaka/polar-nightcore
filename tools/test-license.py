@@ -38,13 +38,13 @@ def write(mem, store, addr, data):
     mem.write(store, data, addr)
 
 
-def quota(path, body):
+def quota(path, body, use):
     store, inst = link(path)
     ex = inst.exports(store)
     mem = ex["cm32p2_memory"]
     raw = body.encode()
     write(mem, store, BODY, raw)
-    return ex["quota_valid_test"](store, len(raw))
+    return ex["quota_valid_test"](store, len(raw), use)
 
 
 def field(path, body):
@@ -81,34 +81,46 @@ def main():
         else:
             print(f"ok   {name}")
 
+    # /validate does not increment: usage must be strictly below the limit.
     check(
-        "usage below limit",
-        quota(path, '{"status":"granted","usage":4,"limit_usage":5}'),
+        "validate usage 9 of 10",
+        quota(path, '{"status":"granted","usage":9,"limit_usage":10}', 0),
         1,
     )
     check(
-        "last permitted use",
-        quota(path, '{"status":"granted","usage":5,"limit_usage":5}'),
-        1,
-    )
-    check(
-        "over limit",
-        quota(path, '{"status":"granted","usage":6,"limit_usage":5}'),
+        "validate usage 10 of 10 has no uses left",
+        quota(path, '{"status":"granted","usage":10,"limit_usage":10}', 0),
         0,
     )
     check(
-        "null limit is unlimited",
-        quota(path, '{"status":"granted","usage":99,"limit_usage":null}'),
+        "validate null limit",
+        quota(path, '{"status":"granted","usage":99,"limit_usage":null}', 0),
+        1,
+    )
+    # /use sees Polar's post-increment usage. Landing on the limit is still valid.
+    check(
+        "use usage 10 of 10",
+        quota(path, '{"status":"granted","usage":10,"limit_usage":10}', 1),
+        1,
+    )
+    check(
+        "use usage 11 of 10",
+        quota(path, '{"status":"granted","usage":11,"limit_usage":10}', 1),
+        0,
+    )
+    check(
+        "use null limit",
+        quota(path, '{"status":"granted","usage":99,"limit_usage":null}', 1),
         1,
     )
     check(
         "whitespace around values",
-        quota(path, '{ "status" : "granted" , "usage" : 1 , "limit_usage" : 1 }'),
+        quota(path, '{ "status" : "granted" , "usage" : 0 , "limit_usage" : 1 }', 0),
         1,
     )
     check(
         "revoked status",
-        quota(path, '{"status":"revoked","usage":0,"limit_usage":5}'),
+        quota(path, '{"status":"revoked","usage":0,"limit_usage":5}', 0),
         0,
     )
     check(
@@ -116,17 +128,18 @@ def main():
         quota(
             path,
             '{"note":"status granted","status":"revoked","usage":0,"limit_usage":5}',
+            0,
         ),
         0,
     )
     check(
         "overflowing usage",
-        quota(path, '{"status":"granted","usage":4294967296,"limit_usage":5}'),
+        quota(path, '{"status":"granted","usage":4294967296,"limit_usage":5}', 0),
         0,
     )
     check(
         "missing status",
-        quota(path, '{"usage":0,"limit_usage":5}'),
+        quota(path, '{"usage":0,"limit_usage":5}', 0),
         0,
     )
     check("key field", field(path, '{"key":"ABCDEFGHIJKLMNOP"}'), "ABCDEFGHIJKLMNOP")
@@ -134,7 +147,16 @@ def main():
     check("key longer than 128", field(path, '{"key":"' + ("A" * 129) + '"}'), None)
 
     length, marker, head = build(path, 128)
-    check("128-byte key fits", length > 0 and marker == 0xAB and b"Bearer" not in head, True)
+    check(
+        "128-byte key fits",
+        length > 0
+        and marker == 0xAB
+        and b"Bearer" not in head
+        and b"benefit_id" in head
+        and b"activation_id" not in head
+        and b"increment_usage" not in head,
+        True,
+    )
     length, marker, head = build(path, 4000)
     check("4000-byte key rejected", length == 0 and marker == 0xAB, True)
 

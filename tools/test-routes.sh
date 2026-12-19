@@ -59,7 +59,8 @@ else
   echo "ok  key not echoed"
 fi
 check "GET /use" 405 "$(code "$BASE/use?key=SECRET-KEY-VALUE")"
-check "GET /activate" 405 "$(code "$BASE/activate")"
+check "GET /activate" 404 "$(code "$BASE/activate")"
+check "POST /activate" 404 "$(code -X POST -H 'Content-Type: application/json' --data '{"key":"ABCDEFGHIJKLMNOP"}' "$BASE/activate")"
 
 echo "-- preflight"
 check "OPTIONS /use" 204 "$(code -X OPTIONS -H 'Origin: https://nightcore.app' -H 'Access-Control-Request-Method: POST' "$BASE/use")"
@@ -73,6 +74,19 @@ check "quote in key" 400 "$(code -X POST -H 'Content-Type: application/json' \
   --data '{"key":"ABCD\"EFGHIJKLMNOP"}' "$BASE/validate")"
 BIG=$(python3 -c 'print("{" + "x"*600 + "}")')
 check "oversize body" 400 "$(code -X POST -H 'Content-Type: application/json' --data "$BIG" "$BASE/use")"
+# A body with only the key must get past local validation. Polar then answers.
+got="$(code -X POST -H 'Content-Type: application/json' --data '{"key":"ABCDEFGHIJKLMNOP"}' "$BASE/validate")"
+if [[ "$got" == "200" || "$got" == "502" ]]; then
+  echo "ok  key-only validate ($got)"
+else
+  echo "FAIL key-only validate (got $got, want 200 or 502)"
+  echo " body: $(head -c 200 /tmp/nc-body)"
+  fail=1
+fi
+if grep -q 'activation' /tmp/nc-body; then
+  echo "FAIL validate response mentions activation"
+  fail=1
+fi
 
 echo "-- checkout reaches Polar and fails closed (fake token)"
 check "POST /checkout" 502 "$(code -X POST -H 'Origin: http://localhost:1337' "$BASE/checkout")"
@@ -89,13 +103,13 @@ echo "-- per-instance license budget"
 seen429=0
 i=0
 while [[ "$i" -lt 40 ]]; do
-  got="$(code -X POST -H 'Content-Type: application/json' --data '{}' "$BASE/activate")"
+  got="$(code -X POST -H 'Content-Type: application/json' --data '{}' "$BASE/validate")"
   if [[ "$got" == "429" ]]; then
     seen429=1
     break
   fi
   if [[ "$got" != "400" ]]; then
-    echo "FAIL activate burst status $got"
+    echo "FAIL validate burst status $got"
     fail=1
     break
   fi

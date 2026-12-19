@@ -54,10 +54,10 @@ ENV TOKIO_WORKER_THREADS=2 HOME=/tmp
 EXPOSE 8080
 # Runtime environment (passed in, not baked into the image):
 #   POLAR_ENV                 production (default if unset) or sandbox
-#   POLAR_ACCESS_TOKEN        checkout only; not sent on validate/activate
+#   POLAR_ACCESS_TOKEN        checkout only; not sent on validate or use
 #   POLAR_PRODUCT_ID          checkout
-#   POLAR_ORGANIZATION_ID     activate and validate
-#   POLAR_BENEFIT_ID          validate; keys for other benefits are rejected
+#   POLAR_ORGANIZATION_ID     validate and use
+#   POLAR_BENEFIT_ID          validate and use; keys for other benefits are rejected
 # There is no SANDBOX_* pair. Sandbox is a separate deployment with
 # POLAR_ENV=sandbox and that deployment's own POLAR_* values.
 # Outbound Polar calls time out in the guest (5s connect, 10s first byte, 5s between chunks).
